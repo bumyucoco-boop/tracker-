@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Iman Tracker</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#0b1328;color:#eee;padding:12px 12px 90px}
+h1{font-size:20px;color:#f5c451}h2{font-size:16px;color:#f5c451;margin:20px 0 8px}
+.card{background:#17213d;border-radius:12px;padding:12px;margin-bottom:10px;overflow-x:auto}
+label{display:block;font-size:13px;color:#aab;margin-top:8px}
+input,select{width:100%;padding:10px;border-radius:8px;border:1px solid #33406a;background:#0f1830;color:#fff;font-size:16px}
+button{padding:11px 14px;border:0;border-radius:8px;background:#f5c451;color:#111;font-weight:bold;font-size:15px;margin:8px 6px 0 0}
+button.alt{background:#2b3860;color:#fff}button.red{background:#a33b45;color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 4px;border-bottom:1px solid #2b3860;text-align:right}
+td:first-child,th:first-child{text-align:left}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#111a33}
+nav button{flex:1;margin:0;border-radius:0;background:none;color:#aab;font-size:13px;padding:18px 2px}
+nav button.on{color:#f5c451}
+.muted{color:#99a;font-size:13px}
+</style>
+</head>
+<body>
+<h1>🌙 Iman Tracker</h1>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script>
+const KEY='imanTracker1';
+const P=[['yt','YouTube'],['tt','TikTok'],['ig','Instagram']];
+const M=[['views','Views'],['likes','Likes'],['comments','Comments'],['shares','Shares'],['saves','Saves'],['watch','Avg watch (seconds)']];
+const STYLES=['Low-poly 3D','2D cartoon','Other'], TYPES=['Struggle','Story','Other'];
+const app=document.getElementById('app');
+let tab='home', editing=null, loadFailed=false;
+let data=load();
+
+function clean(d){
+  const n=x=>(typeof x==='number'&&isFinite(x)&&x>=0)?x:null;
+  const s=x=>typeof x==='string'?x:'';
+  if(!d||!Array.isArray(d.videos)||!Array.isArray(d.followers)) throw new Error('bad data');
+  return {
+    videos:d.videos.map((v,i)=>{
+      const o={id:s(v.id).replace(/\W/g,'')||('v'+Date.now()+i),title:s(v.title),date:s(v.date),time:s(v.time),
+               style:s(v.style),type:s(v.type),hook:s(v.hook),stats:{}};
+      P.forEach(([p])=>{o.stats[p]={};M.forEach(([m])=>o.stats[p][m]=n(((v.stats||{})[p]||{})[m]));});
+      return o;}),
+    followers:d.followers.map(f=>({date:s(f.date),yt:n(f.yt),tt:n(f.tt),ig:n(f.ig)}))
+  };
+}
+function load(){
+  try{const raw=localStorage.getItem(KEY); return raw?clean(JSON.parse(raw)):{videos:[],followers:[]};}
+  catch(e){loadFailed=true; return {videos:[],followers:[]};}
+}
+function save(){
+  if(loadFailed){alert('Saved data could not be read, so nothing was overwritten. Restore a backup in the Backup tab.');return false;}
+  try{localStorage.setItem(KEY,JSON.stringify(data));return true;}
+  catch(e){alert('Could not save. Check that you are not in private/incognito mode.');return false;}
+}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=x=>x===null?'–':Math.round(x*10)/10>=10000?(x/1000).toFixed(1)+'k':(Math.round(x*10)/10).toLocaleString();
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const val=id=>document.getElementById(id).value.trim();
+function num(id,whole){
+  const t=val(id).replace(/[,\s]/g,'');
+  if(t==='') return null;
+  const m=t.match(/^(\d+(?:\.\d+)?)([km])?$/i);
+  if(!m) throw new Error('Not a number: '+val(id));
+  const x=Number(m[1])*(m[2]?(m[2].toLowerCase()==='k'?1e3:1e6):1);
+  return whole?Math.round(x):x;
+}
+const sum=a=>{const k=a.filter(x=>x!==null);return k.length?k.reduce((x,y)=>x+y,0):null;};
+const avg=a=>{const k=a.filter(x=>x!==null);return k.length?sum(k)/k.length:null;};
+const sorted=()=>[...data.videos].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+const table=(head,rows)=>'<table><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+
+  rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</table>';
+
+function home(){
+  const f=[...data.followers].sort((a,b)=>a.date.localeCompare(b.date));
+  let h='<h2>Totals</h2><div class="card">'+table(['Platform','Followers','Views','Shares','Saves'],P.map(([p,name])=>{
+    const got=f.filter(x=>x[p]!==null), last=got.length?got[got.length-1][p]:null;
+    return [name,fmt(last),...['views','shares','saves'].map(m=>fmt(sum(data.videos.map(v=>v.stats[p][m]))))];
+  }))+'</div>';
+  h+='<h2>Top videos</h2>';
+  P.forEach(([p,name])=>{
+    const top=data.videos.filter(v=>v.stats[p].views!==null).sort((a,b)=>b.stats[p].views-a.stats[p].views).slice(0,3);
+    h+='<div class="card"><b>'+name+'</b>'+(top.length?table(['Video','Views'],top.map(v=>[esc(v.title),fmt(v.stats[p].views)])):'<div class="muted">No numbers yet</div>')+'</div>';
+  });
+  [['style','Average views by style',STYLES],['type','Average views by type',TYPES]].forEach(([key,title,list])=>{
+    h+='<h2>'+title+'</h2><div class="card">'+table(['','YouTube','TikTok','Instagram'],list.map(x=>{
+      const vs=data.videos.filter(v=>v[key]===x);
+      return [x+' ('+vs.length+')',...P.map(([p])=>fmt(avg(vs.map(v=>v.stats[p].views))))];
+    }))+'</div>';
+  });
+  return h+'<div class="muted">A few videos are not enough to prove a pattern.</div>';
+}
+
+function form(){
+  const v=data.videos.find(x=>x.id===editing)||{title:'',date:today(),time:'17:00',style:STYLES[0],type:TYPES[0],hook:'',stats:{yt:{},tt:{},ig:{}}};
+  const inp=(id,label,value,type)=>'<label>'+label+'</label><input id="'+id+'" type="'+(type||'text')+'" value="'+esc(value??'')+'">';
+  const sel=(id,label,list,cur)=>'<label>'+label+'</label><select id="'+id+'">'+list.map(o=>'<option'+(o===cur?' selected':'')+'>'+o+'</option>').join('')+'</select>';
+  let h='<h2>'+(editing?'Update video':'Add video')+'</h2><div class="card">'+inp('title','Title',v.title)+
+    inp('date','Date posted',v.date,'date')+inp('time','Time posted',v.time,'time')+
+    sel('style','Style',STYLES,v.style)+sel('type','Type',TYPES,v.type)+inp('hook','Opening hook',v.hook)+'</div>';
+  P.forEach(([p,name])=>{
+    h+='<div class="card"><b>'+name+'</b><div class="grid">'+M.map(([m,l])=>'<div>'+inp(p+m,l,v.stats[p][m])+'</div>').join('')+'</div></div>';
+  });
+  h+='<div class="muted">Leave a box empty if you do not have that number.</div><button onclick="saveVideo()">Save</button>';
+  if(editing) h+='<button class="alt" onclick="go(\'videos\')">Cancel</button><button class="red" onclick="delVideo()">Delete</button>';
+  return h;
+}
+function saveVideo(){
+  if(!val('title')){alert('Please enter a title.');return;}
+  const v={id:editing||'v'+Date.now(),title:val('title'),date:val('date'),time:val('time'),style:val('style'),type:val('type'),hook:val('hook'),stats:{}};
+  try{P.forEach(([p])=>{v.stats[p]={};M.forEach(([m])=>v.stats[p][m]=num(p+m,m!=='watch'));});}
+  catch(e){alert(e.message);return;}
+  const old=data.videos, i=old.findIndex(x=>x.id===v.id);
+  data.videos=i<0?[...old,v]:old.map(x=>x.id===v.id?v:x);
+  if(save()) go('videos'); else data.videos=old;
+}
+function delVideo(){
+  if(!confirm('Delete this video from the tracker?')) return;
+  const old=data.videos; data.videos=old.filter(x=>x.id!==editing);
+  if(save()) go('videos'); else data.videos=old;
+}
+function videos(){
+  if(!data.videos.length) return '<div class="card">No videos yet. Tap Add.</div>';
+  return '<h2>Your videos</h2>'+sorted().map(v=>'<div class="card"><b>'+esc(v.title)+'</b><div class="muted">'+
+    esc(v.date+' '+v.time+' • '+v.style+' • '+v.type)+'</div>'+
+    table(['','Views','Likes','Shares','Saves','Watch'],P.map(([p,n])=>[n,...['views','likes','shares','saves','watch'].map(m=>fmt(v.stats[p][m]))]))+
+    '<button class="alt" onclick="edit(\''+v.id+'\')">Update numbers</button></div>').join('');
+}
+function followers(){
+  const f=[...data.followers].sort((a,b)=>a.date.localeCompare(b.date));
+  let h='<h2>Followers</h2><div class="card"><label>Date</label><input id="fd" type="date" value="'+today()+'">'+
+    P.map(([p,n])=>'<label>'+n+'</label><input id="f'+p+'">').join('')+'<button onclick="saveF()">Save</button></div>';
+  P.forEach(([p,n])=>{
+    const k=f.filter(x=>x[p]!==null); if(!k.length) return;
+    const max=Math.max(...k.map(x=>x[p]),1);
+    h+='<div class="card"><b>'+n+'</b>'+k.slice(-10).map(x=>'<div class="muted">'+esc(x.date)+' • '+fmt(x[p])+
+      '</div><div style="height:8px;background:#f5c451;border-radius:4px;width:'+(x[p]/max*100)+'%"></div>').join('')+'</div>';
+  });
+  return h;
+}
+function saveF(){
+  const d=val('fd'); if(!d){alert('Choose a date.');return;}
+  let r; try{r={date:d,yt:num('fyt',true),tt:num('ftt',true),ig:num('fig',true)};}catch(e){alert(e.message);return;}
+  if(r.yt===null&&r.tt===null&&r.ig===null){alert('Enter at least one number.');return;}
+  const old=data.followers, prev=old.find(x=>x.date===d);
+  if(prev) P.forEach(([p])=>{if(r[p]===null) r[p]=prev[p];});
+  data.followers=[...old.filter(x=>x.date!==d),r];
+  if(save()) render(); else data.followers=old;
+}
+function backup(){
+  return '<h2>Backup</h2><div class="card">Save a backup every week. Clearing your browser data erases the tracker.<br>'+
+    '<button onclick="exportData()">Download backup</button><label>Restore from a backup file</label>'+
+    '<input type="file" accept=".json,application/json" onchange="importData(this)"></div>';
+}
+function exportData(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+  a.download='iman-backup-'+today()+'.json';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function importData(el){
+  const file=el.files[0]; if(!file) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const d=clean(JSON.parse(r.result));
+      if(!confirm('Replace current data with this backup?')) return;
+      const old=data, was=loadFailed; data=d; loadFailed=false;
+      if(save()){alert('Restored.');go('home');} else {data=old; loadFailed=was;}
+    }catch(e){alert('That file is not a valid backup.');}
+  };
+  r.readAsText(file);
+}
+const TABS={home:['Dashboard',home],add:['Add',form],videos:['Videos',videos],followers:['Followers',followers],backup:['Backup',backup]};
+function render(){
+  app.innerHTML=(loadFailed?'<div class="card">⚠️ Saved data could not be read.</div>':'')+TABS[tab][1]();
+  document.getElementById('nav').innerHTML=Object.keys(TABS).map(k=>'<button class="'+(k===tab?'on':'')+'" onclick="go(\''+k+'\')">'+TABS[k][0]+'</button>').join('');
+}
+function go(t){tab=t;editing=null;render();window.scrollTo(0,0);}
+function edit(id){tab='add';editing=id;render();window.scrollTo(0,0);}
+render();
+</script>
+</body>
+
+</html>
